@@ -47,3 +47,58 @@ test("will require auth", async (t) => {
   sf.close()
   t.pass()
 })
+
+const basicAuth = (user: string, pass: string) =>
+  `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`
+
+test("static auth rejects wrong credentials", async (t) => {
+  const port = t.context.port
+  const sf = new Straightforward()
+  sf.onRequest.use(
+    middleware.auth({ user: "alice", pass: "s3cret" }),
+    middleware.echo
+  )
+  await sf.listen(port)
+
+  const res = await got("http://example.com", {
+    agent: makeProxyAgents(port),
+    headers: { "proxy-authorization": basicAuth("mallory", "x") },
+    throwHttpErrors: false,
+  })
+  t.is(res.statusCode, 407)
+
+  sf.close()
+})
+
+test("static auth requires both user and pass", (t) => {
+  t.throws(() => middleware.auth({ user: "alice" }))
+  t.throws(() => middleware.auth({ user: "alice", pass: "" }))
+  t.throws(() => middleware.auth({ pass: "s3cret" }))
+  t.notThrows(() => middleware.auth({ dynamic: true }))
+})
+
+test("static auth supports a password containing a colon", async (t) => {
+  const port = t.context.port
+  const sf = new Straightforward()
+  sf.onRequest.use(
+    middleware.auth({ user: "alice", pass: "pa:ss" }),
+    middleware.echo
+  )
+  await sf.listen(port)
+
+  const ok = await got("http://example.com", {
+    agent: makeProxyAgents(port),
+    headers: { "proxy-authorization": basicAuth("alice", "pa:ss") },
+    throwHttpErrors: false,
+  })
+  t.is(ok.statusCode, 200)
+
+  const wrong = await got("http://example.com", {
+    agent: makeProxyAgents(port),
+    headers: { "proxy-authorization": basicAuth("alice", "pa:WRONG") },
+    throwHttpErrors: false,
+  })
+  t.is(wrong.statusCode, 407)
+
+  sf.close()
+})

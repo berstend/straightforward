@@ -77,7 +77,14 @@ async function cli() {
   }
 
   if (argv.auth && !argv.dynamicAuth) {
-    const [user, pass] = argv.auth.split(":")
+    // The password may contain ":", so split at the first one only.
+    const sep = String(argv.auth).indexOf(":")
+    const user = sep === -1 ? "" : argv.auth.slice(0, sep)
+    const pass = sep === -1 ? "" : argv.auth.slice(sep + 1)
+    if (!user || !pass) {
+      console.error('Error: --auth needs the form "user:pass"')
+      process.exit(1)
+    }
     sf.onRequest.use(middleware.auth({ user, pass }))
     sf.onConnect.use(middleware.auth({ user, pass }))
   }
