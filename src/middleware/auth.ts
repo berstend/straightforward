@@ -25,15 +25,20 @@ export interface RequestAdditionsAuth {
  * in which case `ctx.req.locals` will be populated with `proxyUser` and `proxyPass`
  * This middleware supports both onRequest and onConnect
  */
-export const auth =
-  ({
-    user,
-    pass,
-    dynamic,
-  }: AuthOpts): Middleware<
-    RequestContext<RequestAdditionsAuth> | ConnectContext<RequestAdditionsAuth>
-  > =>
-  async (ctx, next) => {
+export const auth = ({
+  user,
+  pass,
+  dynamic,
+}: AuthOpts): Middleware<
+  RequestContext<RequestAdditionsAuth> | ConnectContext<RequestAdditionsAuth>
+> => {
+  // Without both credentials the static check below would accept anyone.
+  if (!dynamic && (!user || !pass)) {
+    throw new Error(
+      "auth middleware: both `user` and `pass` are required (or set `dynamic: true`)"
+    )
+  }
+  return async (ctx, next) => {
     debug("authenticating incoming request")
 
     const sendAuthRequired = () => {
@@ -50,20 +55,21 @@ export const auth =
     if (!proxyAuth) {
       return sendAuthRequired()
     }
-    const [proxyUser, proxyPass] = Buffer.from(
+    const decoded = Buffer.from(
       proxyAuth.replace("Basic ", ""),
       "base64"
-    )
-      .toString()
-      .split(":")
+    ).toString()
+    // The password may contain ":", so split at the first one only.
+    const sep = decoded.indexOf(":")
+    const proxyUser = sep === -1 ? decoded : decoded.slice(0, sep)
+    const proxyPass = sep === -1 ? "" : decoded.slice(sep + 1)
 
-    if (!dynamic && !!(!!user && !!pass)) {
-      if (user !== proxyUser || pass !== proxyPass) {
-        return sendAuthRequired()
-      }
+    if (!dynamic && (user !== proxyUser || pass !== proxyPass)) {
+      return sendAuthRequired()
     }
     ctx.req.locals.proxyUser = proxyUser
     ctx.req.locals.proxyPass = proxyPass
 
     return next()
   }
+}
